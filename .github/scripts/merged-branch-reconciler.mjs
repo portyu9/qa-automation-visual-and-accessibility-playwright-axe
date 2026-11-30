@@ -62,10 +62,7 @@ export function selfTest() {
   for (const changed of mutations) {
     assert.equal(eligibleMergedBotPull(changed, repository, new Set()), false);
   }
-  assert.equal(
-    eligibleMergedBotPull(canonical, repository, new Set([canonical.head.ref])),
-    false,
-  );
+  assert.equal(eligibleMergedBotPull(canonical, repository, new Set([canonical.head.ref])), false);
   const unprotected = { protected: false, commit: { sha } };
   const integrated = { ahead_by: 0, status: 'behind' };
   assert.equal(isIntegratedUnprotectedRef(canonical, unprotected, integrated), true);
