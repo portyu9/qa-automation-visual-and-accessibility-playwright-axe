@@ -7,41 +7,43 @@ const MAX_AGE_DAYS = 180;
 
 export function eligibleMergedBotPull(pull, repository, openHeads) {
   const branch = pull?.head?.ref;
-  return Boolean(
-    pull?.state === 'closed'
-      && pull?.merged_at
-      && SHA.test(pull?.head?.sha || '')
-      && SHA.test(pull?.merge_commit_sha || '')
-      && pull?.base?.ref === 'main'
-      && pull?.head?.repo?.full_name === repository
-      && pull?.user?.login === 'dependabot[bot]'
-      && typeof branch === 'string'
-      && branch.startsWith('dependabot/')
-      && branch !== 'dependabot/'
-      && !openHeads.has(branch)
-  );
+  return [
+    pull?.state === 'closed',
+    Boolean(pull?.merged_at),
+    SHA.test(pull?.head?.sha || ''),
+    SHA.test(pull?.merge_commit_sha || ''),
+    pull?.base?.ref === 'main',
+    pull?.head?.repo?.full_name === repository,
+    pull?.user?.login === 'dependabot[bot]',
+    typeof branch === 'string',
+    branch?.startsWith('dependabot/'),
+    branch !== 'dependabot/',
+    !openHeads.has(branch),
+  ].every(Boolean);
 }
 
 export function isIntegratedUnprotectedRef(pull, branch, comparison) {
-  return Boolean(
-    branch
-      && branch.protected === false
-      && branch.commit?.sha === pull.head.sha
-      && comparison?.ahead_by === 0
-      && (comparison.status === 'behind' || comparison.status === 'identical')
-  );
+  return [
+    Boolean(branch),
+    branch?.protected === false,
+    branch?.commit?.sha === pull?.head?.sha,
+    comparison?.ahead_by === 0,
+    comparison?.status === 'behind' || comparison?.status === 'identical',
+  ].every(Boolean);
 }
 
 export function selfTest() {
   const repository = 'fixture/qa-automation';
   const sha = 'a'.repeat(40);
   const canonical = {
-    state: 'closed', merged_at: '2026-11-30T00:00:00Z',
+    state: 'closed',
+    merged_at: '2026-11-30T00:00:00Z',
     merge_commit_sha: 'b'.repeat(40),
     base: { ref: 'main' },
     head: {
       ref: 'dependabot/npm_and_yarn/updated-package',
-      sha, repo: { full_name: repository },
+      sha,
+      repo: { full_name: repository },
     },
     user: { login: 'dependabot[bot]' },
   };
@@ -60,20 +62,33 @@ export function selfTest() {
   for (const changed of mutations) {
     assert.equal(eligibleMergedBotPull(changed, repository, new Set()), false);
   }
-  assert.equal(eligibleMergedBotPull(canonical, repository, new Set([canonical.head.ref])), false);
+  assert.equal(
+    eligibleMergedBotPull(canonical, repository, new Set([canonical.head.ref])),
+    false,
+  );
   const unprotected = { protected: false, commit: { sha } };
   const integrated = { ahead_by: 0, status: 'behind' };
   assert.equal(isIntegratedUnprotectedRef(canonical, unprotected, integrated), true);
-  assert.equal(isIntegratedUnprotectedRef(canonical, { ...unprotected, protected: true }, integrated), false);
-  assert.equal(isIntegratedUnprotectedRef(
-    canonical, { ...unprotected, commit: { sha: 'c'.repeat(40) } }, integrated,
-  ), false);
-  assert.equal(isIntegratedUnprotectedRef(
-    canonical, unprotected, { ahead_by: 1, status: 'diverged' },
-  ), false);
-  assert.equal(isIntegratedUnprotectedRef(
-    canonical, unprotected, { ahead_by: 0, status: 'ahead' },
-  ), false);
+  assert.equal(
+    isIntegratedUnprotectedRef(canonical, { ...unprotected, protected: true }, integrated),
+    false,
+  );
+  assert.equal(
+    isIntegratedUnprotectedRef(
+      canonical,
+      { ...unprotected, commit: { sha: 'c'.repeat(40) } },
+      integrated,
+    ),
+    false,
+  );
+  assert.equal(
+    isIntegratedUnprotectedRef(canonical, unprotected, { ahead_by: 1, status: 'diverged' }),
+    false,
+  );
+  assert.equal(
+    isIntegratedUnprotectedRef(canonical, unprotected, { ahead_by: 0, status: 'ahead' }),
+    false,
+  );
   console.log('Merged Dependabot branch cleanup: fail-closed fixtures PASS');
 }
 
@@ -92,7 +107,12 @@ export async function cleanupMergedDependabotBranches({ github, context, core })
     github.rest.repos.getBranch({ owner, repo, branch: 'main' }),
     github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 }),
     github.paginate(github.rest.pulls.list, {
-      owner, repo, state: 'closed', sort: 'updated', direction: 'desc', per_page: 100,
+      owner,
+      repo,
+      state: 'closed',
+      sort: 'updated',
+      direction: 'desc',
+      per_page: 100,
     }),
   ]);
   const mainSha = main.commit.sha;
@@ -122,7 +142,10 @@ export async function cleanupMergedDependabotBranches({ github, context, core })
       continue;
     }
     const { data: comparison } = await github.rest.repos.compareCommits({
-      owner, repo, base: mainSha, head: pull.head.sha,
+      owner,
+      repo,
+      base: mainSha,
+      head: pull.head.sha,
     });
     if (!isIntegratedUnprotectedRef(pull, branch, comparison)) {
       preserved += 1;
@@ -146,8 +169,12 @@ export async function cleanupMergedDependabotBranches({ github, context, core })
     }
   }
   core.info(
-    'Merged-branch reconciliation: deleted=' + deleted + '; preserved=' + preserved
-      + '; closed PRs evaluated=' + closedPulls.length,
+    'Merged-branch reconciliation: deleted=' +
+      deleted +
+      '; preserved=' +
+      preserved +
+      '; closed PRs evaluated=' +
+      closedPulls.length,
   );
 }
 
