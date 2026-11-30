@@ -94,6 +94,8 @@ jobs:
             echo "::error::@types/node major $types_major does not match Node runtime major $node_major."
             exit 1
           }
+      - name: Emit canonical Prettier formatting (read-only diagnostic)
+        run: ./node_modules/.bin/prettier .github/scripts/merged-branch-reconciler.mjs
       - name: Static quality gate
         run: npm run check
       - name: Validate Playwright container resolution invariants
