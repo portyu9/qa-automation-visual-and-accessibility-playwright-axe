@@ -96,6 +96,11 @@ jobs:
           }
       - name: Static quality gate
         run: npm run check
+      - name: Diagnostic only - print exact formatter correction
+        if: failure()
+        run: |
+          npx prettier --write .github/scripts/dependency-governance.selfcheck.mjs
+          git diff -- .github/scripts/dependency-governance.selfcheck.mjs
       - name: Validate Playwright container resolution invariants
         run: node --test scripts/resolve-playwright-runtime.test.mjs
       - name: Run framework contract gate
