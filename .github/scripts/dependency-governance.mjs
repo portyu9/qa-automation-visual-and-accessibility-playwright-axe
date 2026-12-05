@@ -238,7 +238,7 @@ export function validateNpmSemanticChange(basePackage, headPackage, baseLock, he
 
     const provenNames = new Set();
     for (const packagePath of changedPaths) {
-      const match = /(?:^|\\/)node_modules\\/((?:@[^/]+\\/)?[^/]+)$/u.exec(packagePath);
+      const match = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)$/u.exec(packagePath);
       const name = match?.[1];
       const signed = securityMetadata.find((item) => item.name === name);
       const previous = oldGraph[packagePath];
@@ -252,7 +252,7 @@ export function validateNpmSemanticChange(basePackage, headPackage, baseLock, he
         reasons.push(`lockfile-only security version is not a signed compatible update: ${name}`);
       }
       if (
-        !/^https:\/\/registry\\.npmjs\\.org\//u.test(String(next.resolved || '')) ||
+        !/^https:\/\/registry\.npmjs\.org\//u.test(String(next.resolved || '')) ||
         !/^sha512-[A-Za-z0-9+/]+={0,2}$/u.test(String(next.integrity || ''))
       ) {
         reasons.push(`lockfile-only security update lacks registry provenance or integrity: ${name}`);
