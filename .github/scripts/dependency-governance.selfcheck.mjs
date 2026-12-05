@@ -159,7 +159,10 @@ test('signed transitive security-only patch is eligible without package.json cha
   const validate = () =>
     validateNpmSemanticChange(f.basePackage, f.headPackage, f.baseLock, f.headLock, signed);
   assert.equal(validate().eligible, true, validate().reasons.join('; '));
-  assert.deepEqual(validate().changes.map((c) => c.name), ['cross-spawn']);
+  assert.deepEqual(
+    validate().changes.map((c) => c.name),
+    ['cross-spawn'],
+  );
 
   f.headLock.packages['node_modules/cross-spawn'].version = '8.0.0';
   assert.equal(validate().eligible, false, 'major transitive upgrade is forbidden');
