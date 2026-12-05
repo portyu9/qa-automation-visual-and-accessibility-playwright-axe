@@ -345,7 +345,7 @@ jobs:
                   `Failed run: ${runUrl}`,
                   'Investigate the npm Audit, Trivy, and CodeQL evidence, and merge a properly qualified security fix.',
                   'This is an incident marker, not a claim that remediation has been completed.',
-                ].join('\\n\\n'),
+                ].join('\n\n'),
               });
               core.warning('Created security incident for failed exact-main gate.');
             } else if (failure) {
