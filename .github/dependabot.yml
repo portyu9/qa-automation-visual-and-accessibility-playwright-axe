@@ -4,8 +4,7 @@ updates:
     directory: /
     rebase-strategy: auto
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
       time: '09:00'
       timezone: America/New_York
     open-pull-requests-limit: 10
