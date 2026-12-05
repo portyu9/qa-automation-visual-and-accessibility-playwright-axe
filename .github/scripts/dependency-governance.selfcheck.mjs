@@ -136,6 +136,58 @@ test('npm patch dependency-only update is eligible', () => {
   assert.equal(result.changes[0].risk, 'patch');
 });
 
+test('signed transitive security-only patch is eligible without package.json changes', () => {
+  const f = npmFixture();
+  f.headPackage = clone(f.basePackage);
+  f.headLock = clone(f.baseLock);
+  const before = {
+    version: '7.0.6',
+    resolved: 'https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz',
+    integrity: 'sha512-old',
+    dev: true,
+    dependencies: { which: '^2.0.1' },
+  };
+  f.baseLock.packages['node_modules/cross-spawn'] = clone(before);
+  f.headLock.packages['node_modules/cross-spawn'] = {
+    ...before,
+    version: '7.1.2',
+    resolved: 'https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz',
+    integrity: 'sha512-YWJjZA==',
+  };
+  const signed = meta('cross-spawn', 'security-update:semver-minor');
+  signed[0].version = '7.1.2';
+  const validate = () =>
+    validateNpmSemanticChange(f.basePackage, f.headPackage, f.baseLock, f.headLock, signed);
+  assert.equal(validate().eligible, true, validate().reasons.join('; '));
+  assert.deepEqual(
+    validate().changes.map((c) => c.name),
+    ['cross-spawn'],
+  );
+
+  f.headLock.packages['node_modules/cross-spawn'].version = '8.0.0';
+  assert.equal(validate().eligible, false, 'major transitive upgrade is forbidden');
+  f.headLock.packages['node_modules/cross-spawn'].version = '7.1.2';
+
+  f.headLock.packages['node_modules/cross-spawn'].hasInstallScript = true;
+  assert.equal(validate().eligible, false, 'transitive install script injection is forbidden');
+  delete f.headLock.packages['node_modules/cross-spawn'].hasInstallScript;
+
+  f.headLock.packages['node_modules/which'] = { version: '9.0.0' };
+  assert.equal(validate().eligible, false, 'additional unsigned package rewrite is forbidden');
+  delete f.headLock.packages['node_modules/which'];
+
+  signed[0].version = '7.1.3';
+  assert.equal(validate().eligible, false, 'signed metadata version mismatch is forbidden');
+  signed[0].version = '7.1.2';
+
+  f.headLock.packages['node_modules/cross-spawn'].integrity = '';
+  assert.equal(validate().eligible, false, 'missing tarball integrity is forbidden');
+  f.headLock.packages['node_modules/cross-spawn'].integrity = 'sha512-YWJjZA==';
+
+  signed[0].updateType = 'version-update:semver-minor';
+  assert.equal(validate().eligible, false, 'normal lockfile-only version bumps are forbidden');
+});
+
 test('npm major, scripts mutation, and newly introduced install script are blocked', () => {
   const major = npmFixture('^1.2.3', '^2.0.0');
   assert.equal(

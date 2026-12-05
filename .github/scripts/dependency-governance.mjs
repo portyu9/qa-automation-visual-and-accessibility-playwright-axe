@@ -211,7 +211,82 @@ export function validateNpmSemanticChange(basePackage, headPackage, baseLock, he
     }
   }
   if (changes.length === 0) {
-    reasons.push('no direct dependency version change could be proven from package.json');
+    // Dependabot can sign security updates that change only the transitive lock graph.
+    // Permit precisely the signed, already-installed packages; never infer authority
+    // for unrelated lockfile rewrites from a security advisory label alone.
+    const securityMetadata = metadata.filter((item) =>
+      String(item.updateType || '').startsWith('security-update:'),
+    );
+    const oldGraph = baseLock.packages || {};
+    const newGraph = headLock.packages || {};
+    const changedPaths = [...new Set([...Object.keys(oldGraph), ...Object.keys(newGraph)])].filter(
+      (key) => !jsonEqual(oldGraph[key], newGraph[key]),
+    );
+    const oldEnvelope = { ...baseLock };
+    const newEnvelope = { ...headLock };
+    delete oldEnvelope.packages;
+    delete newEnvelope.packages;
+
+    if (!jsonEqual(basePackage, headPackage) || !jsonEqual(oldEnvelope, newEnvelope)) {
+      reasons.push('lockfile-only security update changes manifest or lockfile metadata');
+    }
+    if (securityMetadata.length === 0 || securityMetadata.length !== metadata.length) {
+      reasons.push('lockfile-only update requires exclusively signed security-update metadata');
+    }
+    if (changedPaths.length === 0) {
+      reasons.push('lockfile-only security update has no package changes');
+    }
+
+    const provenNames = new Set();
+    for (const packagePath of changedPaths) {
+      const match = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)$/u.exec(packagePath);
+      const name = match?.[1];
+      const signed = securityMetadata.find((item) => item.name === name);
+      const previous = oldGraph[packagePath];
+      const next = newGraph[packagePath];
+      if (!name || !signed || !previous || !next) {
+        reasons.push(
+          `lockfile-only update has unsigned, added, or removed package entry: ${packagePath}`,
+        );
+        continue;
+      }
+      const assessment = compareSemver(previous.version, next.version);
+      if (!['patch', 'minor'].includes(assessment.risk) || signed.version !== next.version) {
+        reasons.push(`lockfile-only security version is not a signed compatible update: ${name}`);
+      }
+      if (
+        !/^https:\/\/registry\.npmjs\.org\//u.test(String(next.resolved || '')) ||
+        !/^sha512-[A-Za-z0-9+/]+={0,2}$/u.test(String(next.integrity || ''))
+      ) {
+        reasons.push(
+          `lockfile-only security update lacks registry provenance or integrity: ${name}`,
+        );
+      }
+      const oldRecord = { ...previous };
+      const nextRecord = { ...next };
+      for (const key of ['version', 'resolved', 'integrity']) {
+        delete oldRecord[key];
+        delete nextRecord[key];
+      }
+      if (!jsonEqual(oldRecord, nextRecord)) {
+        reasons.push(`lockfile-only security update mutates non-identity package fields: ${name}`);
+      }
+      changes.push({
+        ecosystem: 'npm',
+        name,
+        from: previous.version,
+        to: next.version,
+        risk: assessment.risk,
+      });
+      provenNames.add(name);
+    }
+    for (const item of securityMetadata) {
+      if (!provenNames.has(item.name)) {
+        reasons.push(
+          `signed transitive security update is not reflected in lockfile: ${item.name}`,
+        );
+      }
+    }
   }
 
   const metadataNames = new Set(metadata.map((item) => item.name));
