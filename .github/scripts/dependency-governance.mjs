@@ -219,8 +219,9 @@ export function validateNpmSemanticChange(basePackage, headPackage, baseLock, he
     );
     const oldGraph = baseLock.packages || {};
     const newGraph = headLock.packages || {};
-    const changedPaths = [...new Set([...Object.keys(oldGraph), ...Object.keys(newGraph)])]
-      .filter((key) => !jsonEqual(oldGraph[key], newGraph[key]));
+    const changedPaths = [...new Set([...Object.keys(oldGraph), ...Object.keys(newGraph)])].filter(
+      (key) => !jsonEqual(oldGraph[key], newGraph[key]),
+    );
     const oldEnvelope = { ...baseLock };
     const newEnvelope = { ...headLock };
     delete oldEnvelope.packages;
@@ -244,7 +245,9 @@ export function validateNpmSemanticChange(basePackage, headPackage, baseLock, he
       const previous = oldGraph[packagePath];
       const next = newGraph[packagePath];
       if (!name || !signed || !previous || !next) {
-        reasons.push(`lockfile-only update has unsigned, added, or removed package entry: ${packagePath}`);
+        reasons.push(
+          `lockfile-only update has unsigned, added, or removed package entry: ${packagePath}`,
+        );
         continue;
       }
       const assessment = compareSemver(previous.version, next.version);
@@ -255,7 +258,9 @@ export function validateNpmSemanticChange(basePackage, headPackage, baseLock, he
         !/^https:\/\/registry\.npmjs\.org\//u.test(String(next.resolved || '')) ||
         !/^sha512-[A-Za-z0-9+/]+={0,2}$/u.test(String(next.integrity || ''))
       ) {
-        reasons.push(`lockfile-only security update lacks registry provenance or integrity: ${name}`);
+        reasons.push(
+          `lockfile-only security update lacks registry provenance or integrity: ${name}`,
+        );
       }
       const oldRecord = { ...previous };
       const nextRecord = { ...next };
@@ -277,7 +282,9 @@ export function validateNpmSemanticChange(basePackage, headPackage, baseLock, he
     }
     for (const item of securityMetadata) {
       if (!provenNames.has(item.name)) {
-        reasons.push(`signed transitive security update is not reflected in lockfile: ${item.name}`);
+        reasons.push(
+          `signed transitive security update is not reflected in lockfile: ${item.name}`,
+        );
       }
     }
   }
