@@ -154,7 +154,9 @@ test('signed transitive security-only patch is eligible without package.json cha
     resolved: 'https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz',
     integrity: 'sha512-YWJjZA==',
   };
-  const signed = [{ name: 'cross-spawn', version: '7.1.2', updateType: 'security-update:semver-minor' }];
+  const signed = [
+    { name: 'cross-spawn', version: '7.1.2', updateType: 'security-update:semver-minor' },
+  ];
   const validate = () =>
     validateNpmSemanticChange(f.basePackage, f.headPackage, f.baseLock, f.headLock, signed);
   assert.equal(validate().eligible, true, validate().reasons.join('; '));
