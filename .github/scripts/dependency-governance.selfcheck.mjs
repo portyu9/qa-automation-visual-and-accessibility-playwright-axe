@@ -953,3 +953,17 @@ test('concurrent merge resolver fails closed on changed head and ambiguous termi
   const api = { get: async () => null };
   await assert.rejects(resolveConcurrentMerge(api, 88, 'non-sha'), /bounded exact-head identity/);
 });
+
+test('owner-privileged governance executes only from the protected main ref', () => {
+  const workflow = readFileSync('.github/workflows/dependency-governance.yml', 'utf8');
+  const sections = workflow.split('\n  govern:\n');
+  assert.equal(sections.length, 2);
+  const actual = sections[1].split('    runs-on:')[0].trimEnd();
+  assert.equal(actual, [
+    '    name: govern-dependabot',
+    '    if: >-',
+    "      github.event_name != 'pull_request' &&",
+    "      github.ref == 'refs/heads/main' &&",
+    "      github.event.repository.default_branch == 'main'",
+  ].join('\n'));
+});
