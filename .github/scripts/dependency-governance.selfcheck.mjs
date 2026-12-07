@@ -755,7 +755,8 @@ test('privileged governance uses trusted events, not policy-blocked pull_request
   assert.match(workflow, /^ {2}schedule:/mu);
   assert.match(workflow, /^ {2}workflow_dispatch:/mu);
   assert.match(workflow, /if: github.event_name == 'pull_request'/u);
-  assert.match(workflow, /if: github.event_name != 'pull_request'/u);
+  assert.match(workflow, /github.event_name != 'pull_request' &&/u);
+  assert.match(workflow, /github.ref == 'refs\/heads\/main' &&/u);
   const completionTriggers = workflow.match(/^ {4}workflows: \[([^\]\n]+)\]/mu)?.[1];
   assert.ok(completionTriggers, 'workflow_run must have explicit completion triggers');
   assert.deepEqual(
