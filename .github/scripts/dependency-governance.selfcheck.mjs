@@ -755,7 +755,8 @@ test('privileged governance uses trusted events, not policy-blocked pull_request
   assert.match(workflow, /^ {2}schedule:/mu);
   assert.match(workflow, /^ {2}workflow_dispatch:/mu);
   assert.match(workflow, /if: github.event_name == 'pull_request'/u);
-  assert.match(workflow, /if: github.event_name != 'pull_request'/u);
+  assert.match(workflow, /github.event_name != 'pull_request' &&/u);
+  assert.match(workflow, /github.ref == 'refs\/heads\/main' &&/u);
   const completionTriggers = workflow.match(/^ {4}workflows: \[([^\]\n]+)\]/mu)?.[1];
   assert.ok(completionTriggers, 'workflow_run must have explicit completion triggers');
   assert.deepEqual(
@@ -952,4 +953,21 @@ test('concurrent merge resolver fails closed on changed head and ambiguous termi
   }
   const api = { get: async () => null };
   await assert.rejects(resolveConcurrentMerge(api, 88, 'non-sha'), /bounded exact-head identity/);
+});
+
+test('owner-privileged governance executes only from the protected main ref', () => {
+  const workflow = readFileSync('.github/workflows/dependency-governance.yml', 'utf8');
+  const sections = workflow.split('\n  govern:\n');
+  assert.equal(sections.length, 2);
+  const actual = sections[1].split('    runs-on:')[0].trimEnd();
+  assert.equal(
+    actual,
+    [
+      '    name: govern-dependabot',
+      '    if: >-',
+      "      github.event_name != 'pull_request' &&",
+      "      github.ref == 'refs/heads/main' &&",
+      "      github.event.repository.default_branch == 'main'",
+    ].join('\n'),
+  );
 });
