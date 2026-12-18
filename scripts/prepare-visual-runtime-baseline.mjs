@@ -36,7 +36,7 @@ export function snapshotInventory(root) {
       descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch (error) {
       if (error.code === 'ELOOP') {
-        throw new Error('Snapshot evidence must not contain symbolic links');
+        throw new Error('Snapshot evidence must not contain symbolic links', { cause: error });
       }
       throw error;
     }
