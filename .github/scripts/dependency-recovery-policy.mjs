@@ -202,6 +202,33 @@ export function matchingNonTransientSignatures(logs) {
   );
 }
 
+function githubCheckoutTransport(logs) {
+  const signatures = [];
+  const blockers = [];
+  for (const line of String(logs).split(/\r?\n/u)) {
+    const position = line.indexOf('fatal:');
+    if (position < 0) continue;
+    const fatal = line.slice(position).trim();
+    const match = fatal.match(
+      /^fatal: unable to access 'https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?': (.+)$/u,
+    );
+    if (!match) {
+      blockers.push('unrecognized-git-fatal');
+    } else if (/^The requested URL returned error: 50[234]$/u.test(match[1])) {
+      signatures.push('github-checkout-http-5xx');
+    } else if (
+      /^Failed to connect to github\.com port 443 after \d+ ms: Couldn't connect to server$/u.test(
+        match[1],
+      )
+    ) {
+      signatures.push('github-checkout-connect-refused');
+    } else {
+      blockers.push('non-transient-github-checkout');
+    }
+  }
+  return { signatures: unique(signatures), blockers: unique(blockers) };
+}
+
 export function classifyLeafJobFailure(job, logs, recoveryConfig) {
   if (job?.conclusion !== 'failure') {
     return { transient: false, reason: 'job conclusion is not failure', signatures: [] };
@@ -234,7 +261,11 @@ export function classifyLeafJobFailure(job, logs, recoveryConfig) {
     };
   }
 
-  const blockers = matchingNonTransientSignatures(stepLogs);
+  const checkout =
+    failedStep.name === 'Checkout'
+      ? githubCheckoutTransport(stepLogs)
+      : { signatures: [], blockers: [] };
+  const blockers = unique([...matchingNonTransientSignatures(stepLogs), ...checkout.blockers]);
   if (blockers.length > 0) {
     return {
       transient: false,
@@ -245,7 +276,7 @@ export function classifyLeafJobFailure(job, logs, recoveryConfig) {
     };
   }
 
-  const signatures = matchingTransientSignatures(stepLogs);
+  const signatures = unique([...matchingTransientSignatures(stepLogs), ...checkout.signatures]);
   if (signatures.length === 0) {
     return {
       transient: false,

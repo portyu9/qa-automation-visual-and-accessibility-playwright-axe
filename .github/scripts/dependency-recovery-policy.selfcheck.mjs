@@ -595,3 +595,106 @@ test('ReDoS-sensitive matchers stay line-local and deterministic', () => {
   const large = `TLS ${'x'.repeat(250_000)} connection timeout`;
   assert.deepEqual(matchingTransientSignatures(large), ['tls-transient']);
 });
+
+const checkoutFailure = (detail, host = 'github.com') =>
+  "fatal: unable to access 'https://" + host + "/owner/repository/': " + detail;
+const githubRefused =
+  "Failed to connect to github.com port 443 after 43 ms: Couldn't connect to server";
+
+test('GitHub checkout transport evidence is precise and limited to its own failed step', () => {
+  for (const [detail, signature] of [
+    [githubRefused, 'github-checkout-connect-refused'],
+    ['The requested URL returned error: 502', 'github-checkout-http-5xx'],
+    ['The requested URL returned error: 503', 'github-checkout-http-5xx'],
+    ['The requested URL returned error: 504', 'github-checkout-http-5xx'],
+  ]) {
+    const result = classifyLeafJobFailure(
+      job({ step: 'Checkout' }),
+      logs({ failed: checkoutFailure(detail) }),
+      recoveryConfig,
+    );
+    assert.equal(result.transient, true);
+    assert.deepEqual(result.signatures, [signature]);
+    for (const step of ['Install dependencies', 'Run smoke suite', 'Analyze']) {
+      const stepResult = classifyLeafJobFailure(
+        job({ step }),
+        logs({ failed: checkoutFailure(detail) }),
+        recoveryConfig,
+      );
+      assert.equal(stepResult.transient, false);
+    }
+    assert.equal(
+      classifyLeafJobFailure(
+        job({ step: 'Checkout' }),
+        logs({ before: checkoutFailure(detail), failed: 'unknown failure' }),
+        recoveryConfig,
+      ).transient,
+      false,
+    );
+  }
+});
+
+test('Checkout auth, certificate, unknown-host and mixed fatal errors never authorize reruns', () => {
+  for (const fatal of [
+    checkoutFailure('The requested URL returned error: 401'),
+    checkoutFailure('The requested URL returned error: 403'),
+    checkoutFailure('The requested URL returned error: 404'),
+    checkoutFailure('The requested URL returned error: 429'),
+    checkoutFailure('SSL certificate problem: certificate has expired'),
+    checkoutFailure(githubRefused, 'github.com.attacker.invalid'),
+    checkoutFailure(githubRefused, 'mirror.example.invalid'),
+    "fatal: Authentication failed for 'https://github.com/owner/repository/'",
+    'fatal: ambiguous argument: missing-ref',
+  ]) {
+    const evidence = logs({
+      failed: checkoutFailure(githubRefused) + '\n' + logLine('2026-09-15T12:00:04Z', fatal),
+    });
+    const result = classifyLeafJobFailure(job({ step: 'Checkout' }), evidence, recoveryConfig);
+    assert.equal(result.transient, false, fatal);
+    assert.ok(result.blockers.length > 0, fatal);
+  }
+});
+
+test('Checkout transport recovery retains the attempt cap and every-leaf requirement', async () => {
+  const fixture = canonicalFixture();
+  const requirement = governanceConfig.requiredWorkflows[0];
+  const workflowRun = runFixture({
+    workflow: requirement,
+    headSha: fixture.headSha,
+    headBranch: fixture.pull.head.ref,
+  });
+  const evidence = logs({ failed: checkoutFailure('The requested URL returned error: 503') });
+  const { api, reruns } = fakeGithub({
+    ...fixture,
+    run: workflowRun,
+    jobs: [job({ id: 10, step: 'Checkout' }), gate(requirement.gate)],
+    jobLog: evidence,
+  });
+  await runDependencyRecovery({
+    github: api,
+    context: contextFixture(fixture.pull),
+    core: coreFixture(),
+    allowRerun: true,
+  });
+  assert.deepEqual(reruns, [workflowRun.id]);
+  workflowRun.run_attempt = 2;
+  await runDependencyRecovery({
+    github: api,
+    context: contextFixture(fixture.pull),
+    core: coreFixture(),
+    allowRerun: true,
+  });
+  assert.deepEqual(reruns, [workflowRun.id], 'an exhausted checkout retry must not repeat');
+  const mixed = classifyRunFailure({
+    run: { ...workflowRun, run_attempt: 1 },
+    jobs: [
+      job({ id: 10, step: 'Checkout' }),
+      job({ id: 11, step: 'Run accessibility gate' }),
+      gate(requirement.gate),
+    ],
+    logsByJobId: { 10: evidence, 11: evidence },
+    gateName: requirement.gate,
+    recoveryConfig,
+  });
+  assert.equal(mixed.rerunnable, false);
+});
