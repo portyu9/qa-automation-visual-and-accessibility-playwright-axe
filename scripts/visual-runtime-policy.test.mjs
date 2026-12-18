@@ -38,7 +38,14 @@ function graph(version) {
   for (const name of ['@playwright/test', 'playwright', 'playwright-core']) {
     packages['node_modules/' + name] = {
       version,
-      resolved: 'https://registry.npmjs.org/' + name + '/-/' + name.split('/').at(-1) + '-' + version + '.tgz',
+      resolved:
+        'https://registry.npmjs.org/' +
+        name +
+        '/-/' +
+        name.split('/').at(-1) +
+        '-' +
+        version +
+        '.tgz',
       integrity: 'sha512-' + 'a'.repeat(86) + '==',
       dev: true,
     };
@@ -61,10 +68,16 @@ function transition(from = '1.2.3', to = '1.3.0') {
 }
 
 test('pure same-major renderer upgrades calibrate accepted base without mutating inputs', () => {
-  for (const [from, to] of [['1.2.3', '1.3.0'], ['1.2.3', '1.2.4']]) {
+  for (const [from, to] of [
+    ['1.2.3', '1.3.0'],
+    ['1.2.3', '1.2.4'],
+  ]) {
     const input = transition(from, to);
     const before = globalThis.structuredClone(input);
-    assert.equal(classifyVisualRuntimeTransition(input).mode, 'accepted-base-with-candidate-runtime');
+    assert.equal(
+      classifyVisualRuntimeTransition(input).mode,
+      'accepted-base-with-candidate-runtime',
+    );
     assert.deepEqual(input, before);
   }
 });
@@ -88,14 +101,32 @@ test('mixed application, assertion, workflow, script and unrelated dependency ed
     assert.equal(classifyVisualRuntimeTransition(input).mode, 'canonical', path);
   }
   for (const mutate of [
-    (input) => { input.candidateManifest.scripts['test:visual'] = 'echo pretend'; },
-    (input) => { input.candidateManifest.devDependencies.other = '2.0.1'; },
-    (input) => { input.candidateLock.packages['node_modules/other'].version = '2.0.1'; },
-    (input) => { input.candidateLock.packages['node_modules/new-package'] = { version: '1.0.0' }; },
-    (input) => { input.candidateLock.packages['node_modules/playwright-core'].dependencies = { unexpected: '1.0.0' }; },
-    (input) => { input.candidateLock.packages['node_modules/playwright-core'].license = 'changed'; },
-    (input) => { input.changedFiles.push('package.json'); },
-    (input) => { input.changedFiles = []; },
+    (input) => {
+      input.candidateManifest.scripts['test:visual'] = 'echo pretend';
+    },
+    (input) => {
+      input.candidateManifest.devDependencies.other = '2.0.1';
+    },
+    (input) => {
+      input.candidateLock.packages['node_modules/other'].version = '2.0.1';
+    },
+    (input) => {
+      input.candidateLock.packages['node_modules/new-package'] = { version: '1.0.0' };
+    },
+    (input) => {
+      input.candidateLock.packages['node_modules/playwright-core'].dependencies = {
+        unexpected: '1.0.0',
+      };
+    },
+    (input) => {
+      input.candidateLock.packages['node_modules/playwright-core'].license = 'changed';
+    },
+    (input) => {
+      input.changedFiles.push('package.json');
+    },
+    (input) => {
+      input.changedFiles = [];
+    },
   ]) {
     const input = transition();
     mutate(input);
@@ -105,13 +136,28 @@ test('mixed application, assertion, workflow, script and unrelated dependency ed
 
 test('unsafe registries, missing integrity, install scripts, links and inconsistent locks fail', () => {
   for (const mutate of [
-    (input) => { input.candidateLock.packages['node_modules/playwright-core'].resolved = 'https://attacker.invalid/pkg.tgz'; },
-    (input) => { delete input.candidateLock.packages['node_modules/playwright-core'].integrity; },
-    (input) => { input.candidateLock.packages['node_modules/playwright-core'].hasInstallScript = true; },
-    (input) => { input.candidateLock.packages['node_modules/playwright-core'].link = true; },
-    (input) => { input.candidateLock.packages['node_modules/playwright-core'].version = '1.4.0'; },
-    (input) => { input.candidateLock.lockfileVersion = 2; },
-    (input) => { input.candidateManifest.devDependencies['@playwright/test'] = 'latest'; },
+    (input) => {
+      input.candidateLock.packages['node_modules/playwright-core'].resolved =
+        'https://attacker.invalid/pkg.tgz';
+    },
+    (input) => {
+      delete input.candidateLock.packages['node_modules/playwright-core'].integrity;
+    },
+    (input) => {
+      input.candidateLock.packages['node_modules/playwright-core'].hasInstallScript = true;
+    },
+    (input) => {
+      input.candidateLock.packages['node_modules/playwright-core'].link = true;
+    },
+    (input) => {
+      input.candidateLock.packages['node_modules/playwright-core'].version = '1.4.0';
+    },
+    (input) => {
+      input.candidateLock.lockfileVersion = 2;
+    },
+    (input) => {
+      input.candidateManifest.devDependencies['@playwright/test'] = 'latest';
+    },
   ]) {
     const input = transition();
     mutate(input);
@@ -173,7 +219,9 @@ function fakeAcceptedBaseRun(calls, { failAt, rename = false } = {}) {
       'accepted application source',
     );
     assert.equal(
-      JSON.parse(readFileSync(join(options.cwd, 'package.json'))).devDependencies['@playwright/test'],
+      JSON.parse(readFileSync(join(options.cwd, 'package.json'))).devDependencies[
+        '@playwright/test'
+      ],
       '1.3.0',
     );
     assert.equal(options.env.CI, 'true');
@@ -202,19 +250,25 @@ test('orchestrator archives accepted code and overlays only approved renderer ma
     assert.equal(proof.acceptedBase, fixture.baseSha);
     assert.equal(proof.baseVersion, '1.2.3');
     assert.equal(proof.candidateVersion, '1.3.0');
-    assert.deepEqual(calls.map((call) => call.args), [
-      ['ci', '--ignore-scripts'],
-      ['run', 'visual:update'],
-      ['run', 'test:visual'],
-    ]);
     assert.deepEqual(
-      readFileSync(join(fixture.root, 'visual-runtime-evidence/original-canonical-baseline/page.png')),
+      calls.map((call) => call.args),
+      [
+        ['ci', '--ignore-scripts'],
+        ['run', 'visual:update'],
+        ['run', 'test:visual'],
+      ],
+    );
+    assert.deepEqual(
+      readFileSync(
+        join(fixture.root, 'visual-runtime-evidence/original-canonical-baseline/page.png'),
+      ),
       PNG,
     );
     assert.notDeepEqual(readFileSync(join(fixture.snapshots, 'page.png')), PNG);
     assert.ok(
-      readFileSync(join(fixture.root, 'visual-runtime-evidence/provenance.json'), 'utf8')
-        .includes(fixture.baseSha),
+      readFileSync(join(fixture.root, 'visual-runtime-evidence/provenance.json'), 'utf8').includes(
+        fixture.baseSha,
+      ),
     );
   } finally {
     fixture.cleanup();
@@ -222,7 +276,11 @@ test('orchestrator archives accepted code and overlays only approved renderer ma
 });
 
 test('failed generation, replay or snapshot identity cannot replace canonical evidence', () => {
-  for (const options of [{ failAt: 'visual:update' }, { failAt: 'test:visual' }, { rename: true }]) {
+  for (const options of [
+    { failAt: 'visual:update' },
+    { failAt: 'test:visual' },
+    { rename: true },
+  ]) {
     const fixture = repositoryFixture();
     try {
       assert.throws(() =>

@@ -55,10 +55,7 @@ export function classifyVisualRuntimeTransition({
   if (baseVersion === candidateVersion) return canonical('unchanged Playwright runtime');
   const old = versionParts(baseVersion);
   const next = versionParts(candidateVersion);
-  if (
-    old[0] !== next[0] ||
-    !(next[1] > old[1] || (next[1] === old[1] && next[2] > old[2]))
-  ) {
+  if (old[0] !== next[0] || !(next[1] > old[1] || (next[1] === old[1] && next[2] > old[2]))) {
     return canonical('major, downgrade or non-increasing renderer transition requires review');
   }
   if (

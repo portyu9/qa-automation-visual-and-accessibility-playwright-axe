@@ -31,7 +31,6 @@ The key invariant is **exact base SHA matching**. A pull request queries success
 
 This avoids a subtle race in fast-moving repositories: PR A should not suddenly compare itself with screenshots from PR B merely because B merged first.
 
-
 ## Renderer-only dependency updates
 
 A screenshot comparison must not confuse a browser-rendering change with an

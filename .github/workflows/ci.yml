@@ -95,13 +95,7 @@ jobs:
             exit 1
           }
       - name: Static quality gate
-        id: static
         run: npm run check
-      - name: Show exact formatter diff after static failure
-        if: failure() && steps.static.outcome == 'failure'
-        run: |
-          npx --no-install prettier --write .
-          git diff -- .
       - name: Validate Playwright container resolution invariants
         run: |
           node --test scripts/resolve-playwright-runtime.test.mjs

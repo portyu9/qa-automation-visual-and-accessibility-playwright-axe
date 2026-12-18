@@ -54,7 +54,9 @@ export function isolatedEnvironment(original) {
   for (const key of Object.keys(env)) {
     if (
       /TOKEN|SECRET|PASSWORD|CREDENTIAL/iu.test(key) ||
-      ['BASE_URL', 'GITHUB_ENV', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'NODE_OPTIONS'].includes(key)
+      ['BASE_URL', 'GITHUB_ENV', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'NODE_OPTIONS'].includes(
+        key,
+      )
     ) {
       delete env[key];
     }
