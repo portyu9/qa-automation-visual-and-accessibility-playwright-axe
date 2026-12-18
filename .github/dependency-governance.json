@@ -35,6 +35,9 @@
   ],
   "manualReviewPaths": [
     ".github/workflows/ci.yml",
+    "scripts/visual-runtime-policy.mjs",
+    "scripts/prepare-visual-runtime-baseline.mjs",
+    "scripts/visual-runtime-policy.test.mjs",
     ".github/workflows/security.yml",
     ".github/workflows/dependency-governance.yml",
     ".github/workflows/visual-baseline.yml",

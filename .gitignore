@@ -8,3 +8,4 @@ tests/__screenshots__/
 !.env.example
 .DS_Store
 *.log
+visual-runtime-evidence/

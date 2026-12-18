@@ -31,6 +31,39 @@ The key invariant is **exact base SHA matching**. A pull request queries success
 
 This avoids a subtle race in fast-moving repositories: PR A should not suddenly compare itself with screenshots from PR B merely because B merged first.
 
+
+## Renderer-only dependency updates
+
+A screenshot comparison must not confuse a browser-rendering change with an
+application change. Playwright recommends generating and comparing snapshots
+in the same environment ([official guidance](https://playwright.dev/docs/test-snapshots)).
+
+For a strictly proven, stable, same-major Playwright-only upgrade, CI retains
+the original exact-base artifact and renders the **accepted base application,
+tests and configuration** under the candidate renderer. It archives the exact
+base Git commit into an isolated directory and overlays only the independently
+validated renderer package manifests. Every other dependency, script, fixture,
+assertion, threshold and application file must remain unchanged. The three
+existing Playwright package records must retain their non-version metadata,
+exact npm registry origins and SHA-512 integrity.
+
+The isolated run has no workflow tokens, command-file paths or remote target
+override. It installs with lifecycle scripts disabled, generates base snapshots,
+replays the complete base visual suite, and requires the exact canonical PNG
+identity set. Only after all proofs succeed are those runtime-matched
+accepted-source expectations used for the ordinary candidate comparison.
+Original and runtime-matched images, base reports, source/runtime identities and
+image hashes are retained in the visual-runtime-provenance artifact.
+
+Mixed source/configuration/dependency edits, major upgrades, downgrades and
+unproven graph changes keep the original canonical comparison and explicit
+maintainer-review path. Unsafe package origins, missing integrity, symlinks,
+missing evidence or failed base replay fail closed. There is no automatic
+approval label, increased tolerance, skipped visual gate, or expected-image
+generation from candidate application code. Accessibility and browser behavior
+remain independently required: this mechanism isolates rendering-environment
+drift; it does not establish that every browser change is semantically harmless.
+
 ## Intentional visual changes
 
 A visual mismatch is red by default. The failing Playwright output is preserved for review.

@@ -11,6 +11,7 @@ export default tseslint.config(
     ignores: [
       'node_modules/**',
       'playwright-report/**',
+      'visual-runtime-evidence/**',
       'test-results/**',
       'tests/__screenshots__/**',
     ],
