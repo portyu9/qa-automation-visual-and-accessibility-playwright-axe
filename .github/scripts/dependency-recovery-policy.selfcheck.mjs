@@ -596,7 +596,6 @@ test('ReDoS-sensitive matchers stay line-local and deterministic', () => {
   assert.deepEqual(matchingTransientSignatures(large), ['tls-transient']);
 });
 
-
 const checkoutFailure = (detail, host = 'github.com') =>
   "fatal: unable to access 'https://" + host + "/owner/repository/': " + detail;
 const githubRefused =
@@ -617,11 +616,12 @@ test('GitHub checkout transport evidence is precise and limited to its own faile
     assert.equal(result.transient, true);
     assert.deepEqual(result.signatures, [signature]);
     for (const step of ['Install dependencies', 'Run smoke suite', 'Analyze']) {
-      assert.equal(
-        classifyLeafJobFailure(job({ step }), logs({ failed: checkoutFailure(detail) }), recoveryConfig)
-          .transient,
-        false,
+      const stepResult = classifyLeafJobFailure(
+        job({ step }),
+        logs({ failed: checkoutFailure(detail) }),
+        recoveryConfig,
       );
+      assert.equal(stepResult.transient, false);
     }
     assert.equal(
       classifyLeafJobFailure(
