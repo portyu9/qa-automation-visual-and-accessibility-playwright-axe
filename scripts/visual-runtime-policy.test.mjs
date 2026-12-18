@@ -347,3 +347,19 @@ test('accepted-source execution strips credentials, remote targets and workflow 
   });
   assert.deepEqual(env, { PATH: '/bin', CI: 'true' });
 });
+
+test('snapshot traversal refuses symlink directories and keeps nested image identities', () => {
+  const root = mkdtempSync(join(tmpdir(), 'snapshot-descriptor-'));
+  try {
+    mkdirSync(join(root, 'mobile'));
+    writeFileSync(join(root, 'mobile', 'page.png'), PNG);
+    assert.deepEqual(Object.keys(snapshotInventory(root)), ['mobile/page.png']);
+    symlinkSync(join(root, 'mobile'), join(root, 'linked-directory'));
+    assert.throws(() => snapshotInventory(root), /symbolic links/u);
+    rmSync(join(root, 'linked-directory'));
+    symlinkSync(root, join(root, 'cycle'));
+    assert.throws(() => snapshotInventory(root), /symbolic links/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

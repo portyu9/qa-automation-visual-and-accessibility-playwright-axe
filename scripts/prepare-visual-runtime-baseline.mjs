@@ -1,18 +1,21 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import {
+  closeSync,
+  constants,
   cpSync,
   existsSync,
-  lstatSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { classifyVisualRuntimeTransition } from './visual-runtime-policy.mjs';
@@ -21,31 +24,57 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const parse = (bytes) => JSON.parse(bytes.toString('utf8'));
 
 export function snapshotInventory(root) {
+  if (process.platform !== 'linux') {
+    throw new Error('Canonical snapshot evidence requires the governed Linux environment');
+  }
   const files = {};
-  function visit(path) {
-    const info = lstatSync(path);
-    if (info.isSymbolicLink()) throw new Error('Snapshot evidence must not contain symbolic links');
-    if (info.isDirectory()) {
-      for (const name of readdirSync(path).sort()) visit(join(path, name));
-    } else if (
-      info.isFile() &&
-      path.endsWith('.png') &&
-      info.size > 0 &&
-      info.size <= 10 * 1024 * 1024
-    ) {
-      const bytes = readFileSync(path);
-      if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
-        throw new Error('Snapshot evidence is not a PNG image');
+  let count = 0;
+  function visit(path, parts = []) {
+    if (parts.length > 32) throw new Error('Snapshot evidence exceeds the directory-depth bound');
+    let descriptor;
+    try {
+      descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+      if (error.code === 'ELOOP') {
+        throw new Error('Snapshot evidence must not contain symbolic links');
       }
-      files[relative(root, path)] = sha256(bytes);
-    } else {
-      throw new Error('Snapshot evidence must contain only bounded, regular PNG files');
+      throw error;
+    }
+    try {
+      // All checks and reads refer to the same opened object. Directory traversal
+      // stays anchored to its descriptor, not a path that could be swapped.
+      const info = fstatSync(descriptor);
+      if (info.isDirectory()) {
+        const anchoredDirectory = '/proc/self/fd/' + descriptor;
+        for (const name of readdirSync(anchoredDirectory).sort()) {
+          visit(join(anchoredDirectory, name), [...parts, name]);
+        }
+      } else if (
+        info.isFile() &&
+        parts.at(-1)?.endsWith('.png') &&
+        info.size > 0 &&
+        info.size <= 10 * 1024 * 1024
+      ) {
+        count += 1;
+        if (count > 1000) throw new Error('Snapshot evidence has an invalid file count');
+        const bytes = readFileSync(descriptor);
+        const after = fstatSync(descriptor);
+        if (bytes.length !== info.size || after.size !== info.size || after.mtimeMs !== info.mtimeMs) {
+          throw new Error('Snapshot evidence changed during descriptor-bound read');
+        }
+        if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+          throw new Error('Snapshot evidence is not a PNG image');
+        }
+        files[parts.join('/')] = sha256(bytes);
+      } else {
+        throw new Error('Snapshot evidence must contain only bounded, regular PNG files');
+      }
+    } finally {
+      closeSync(descriptor);
     }
   }
   visit(root);
-  if (Object.keys(files).length === 0 || Object.keys(files).length > 1000) {
-    throw new Error('Snapshot evidence has an invalid file count');
-  }
+  if (count === 0) throw new Error('Snapshot evidence has an invalid file count');
   return files;
 }
 
