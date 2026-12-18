@@ -29,6 +29,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Classify visual impact from the exact PR diff
         id: scope
         shell: bash
@@ -36,7 +39,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git cat-file -e "$BASE_SHA^{commit}"
           mapfile -t changed_files < <(git diff --name-only "$BASE_SHA" HEAD)
 
           if [[ "${#changed_files[@]}" -eq 0 ]]; then
@@ -97,7 +100,9 @@ jobs:
       - name: Static quality gate
         run: npm run check
       - name: Validate Playwright container resolution invariants
-        run: node --test scripts/resolve-playwright-runtime.test.mjs
+        run: |
+          node --test scripts/resolve-playwright-runtime.test.mjs
+          node --test scripts/visual-runtime-policy.test.mjs
       - name: Run framework contract gate
         run: npm run test:framework
       - name: Validate framework execution evidence
@@ -294,6 +299,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -339,6 +347,8 @@ jobs:
             --dir tests/__screenshots__
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Calibrate accepted-base expectations for a pure renderer upgrade
+        run: node scripts/prepare-visual-runtime-baseline.mjs
       - name: Compare against canonical baseline
         id: compare
         shell: bash
@@ -372,6 +382,14 @@ jobs:
       - name: Validate successful visual execution evidence
         if: steps.compare.outputs.status == '0' || env.VISUAL_CHANGE_APPROVED == 'true'
         run: node scripts/validate-playwright-evidence.mjs test-results/junit.xml playwright-report/index.html 12 visual/ chromium,mobile-chromium
+      - name: Upload accepted-base renderer provenance and both baseline sets
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-runtime-provenance-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          path: visual-runtime-evidence/
+          if-no-files-found: warn
+          retention-days: 30
       - name: Upload visual comparison evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

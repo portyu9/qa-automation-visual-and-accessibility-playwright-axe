@@ -125,6 +125,21 @@ if (ci.includes(independentlyPinnedImage)) {
   fail('ci.yml must not pin a Playwright image independently of package-lock.json');
 }
 
+// A pure renderer upgrade may calibrate only accepted-base application/tests.
+// The normal candidate comparison and evidence gate remain mandatory afterward.
+const calibration = 'node scripts/prepare-visual-runtime-baseline.mjs';
+const comparison = '- name: Compare against canonical baseline';
+if (
+  !ci.includes(calibration) ||
+  ci.indexOf(calibration) >= ci.indexOf(comparison) ||
+  !ci.includes('node --test scripts/visual-runtime-policy.test.mjs') ||
+  !ci.includes('path: visual-runtime-evidence/') ||
+  !ci.includes('fetch-depth: 0') ||
+  !ci.includes('persist-credentials: false')
+) {
+  fail('ci.yml must preserve accepted-base renderer calibration, tests and provenance evidence');
+}
+
 const scripts = packageJson.scripts ?? {};
 if (scripts['runtime-policy:check'] !== 'node scripts/validate-runtime-policy.mjs') {
   fail('package.json must expose runtime-policy:check');

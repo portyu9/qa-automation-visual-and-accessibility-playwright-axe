@@ -121,6 +121,11 @@ For runtime variables, command reference, oracle boundaries, evidence semantics,
 
 Canonical PNGs are workflow artifacts rather than committed source churn. Each accepted `main` SHA generates and verifies desktop/mobile Chromium baselines. A pull request retrieves only the successful baseline for its exact base SHA, renders the same governed states, compares them, and preserves mismatch evidence before any approved candidate update.
 
+Pure Playwright renderer updates use an independently verified exact-base source
+render under the candidate browser, retaining both baseline sets and provenance.
+Mixed source changes cannot use this path; pixel thresholds and accessibility
+gates remain unchanged.
+
 Candidate generation does not itself prove correctness. After merge, a new canonical baseline exists only after the new `main` SHA passes the Visual Baseline workflow. See [`docs/visual-regression.md`](docs/visual-regression.md) and [`docs/adr-001-visual-baseline-artifacts.md`](docs/adr-001-visual-baseline-artifacts.md).
 
 ## Accessibility governance

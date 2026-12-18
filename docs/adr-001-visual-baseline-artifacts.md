@@ -15,6 +15,15 @@ Canonical baselines are generated on GitHub-hosted Linux runners by a dedicated 
 
 Every **visual-impacting** pull request compares against the artifact produced for its exact base commit SHA, not merely the latest successful `main` run. CI classifies a pull request as non-visual only when every changed file is under `.github/` or `docs/`; any source, dependency, test, runtime, package, or other repository change requires the exact-base visual comparison. The aggregate quality gate verifies this classification and accepts a skipped visual job only for that explicit non-visual scope.
 
+A narrowly scoped renderer-only dependency transition may additionally render
+the exact accepted-base source under the candidate browser runtime. The original
+exact-base artifact remains mandatory and retained; expected application pixels
+are never derived from candidate source. This path requires a pure, same-major,
+integrity-locked Playwright upgrade, unchanged application/tests/configuration
+and other dependencies, successful isolated base generation and replay, and
+identical snapshot identities. Mixed or unproven changes retain the original
+canonical/manual-review path. See [renderer update policy](visual-regression.md#renderer-only-dependency-updates).
+
 Local snapshots remain git-ignored and are treated as developer feedback only.
 
 ## Consequences

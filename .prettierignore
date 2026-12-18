@@ -5,3 +5,4 @@ tests/__screenshots__
 package-lock.json
 LICENSE
 .github/workflows/dependabot-auto-merge.yml
+visual-runtime-evidence

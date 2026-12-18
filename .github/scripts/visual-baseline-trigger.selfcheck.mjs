@@ -39,3 +39,13 @@ test('visual baseline and applicability rules remain manual-review control plane
   contains(governance, 'dependency-governance.selfcheck.mjs');
   contains(governance, 'visual-baseline-trigger.selfcheck.mjs');
 });
+
+test('scope classification uses the exact local base without a redundant authenticated fetch', () => {
+  const scope = ci.slice(ci.indexOf('\n  changes:\n'), ci.indexOf('\n  quality:\n'));
+  contains(scope, 'fetch-depth: 0');
+  contains(scope, 'persist-credentials: false');
+  contains(scope, 'git cat-file -e "$BASE_SHA^{commit}"');
+  contains(scope, 'git diff --name-only "$BASE_SHA" HEAD');
+  contains(scope, 'PR diff classification returned no changed files.');
+  assert.equal(scope.includes('git fetch '), false);
+});
