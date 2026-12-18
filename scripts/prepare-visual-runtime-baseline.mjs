@@ -59,7 +59,11 @@ export function snapshotInventory(root) {
         if (count > 1000) throw new Error('Snapshot evidence has an invalid file count');
         const bytes = readFileSync(descriptor);
         const after = fstatSync(descriptor);
-        if (bytes.length !== info.size || after.size !== info.size || after.mtimeMs !== info.mtimeMs) {
+        if (
+          bytes.length !== info.size ||
+          after.size !== info.size ||
+          after.mtimeMs !== info.mtimeMs
+        ) {
           throw new Error('Snapshot evidence changed during descriptor-bound read');
         }
         if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
