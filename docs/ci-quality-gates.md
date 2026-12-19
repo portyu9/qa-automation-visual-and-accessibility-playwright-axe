@@ -91,7 +91,9 @@ JavaScript/TypeScript uses CodeQL `security-extended`. Same-repository pull requ
 
 ### npm advisory gate
 
-The job performs a clean script-disabled install and then runs `npm audit --audit-level=high --json`. The JSON must exist and contain vulnerability metadata. HIGH/CRITICAL policy failures retain npm's non-zero status, while the report and summary are preserved for triage.
+The job performs a clean script-disabled install and then runs `npm audit --audit-level=low --json`. The repository-owned validator requires a successful version-2 report, a substantive development dependency graph, explicit nonnegative integer counters for every severity, consistent totals, and an empty vulnerability inventory. Any advisory, including LOW or informational findings, blocks the gate. Missing, malformed, contradictory, or error-shaped evidence cannot be treated as zero findings.
+
+The security policy job executes the validator's positive and adversarial regression tests before scanner jobs start. The npm exit status remains authoritative, and the report is retained for triage even when validation fails. Trivy remains an independent control with its separately documented threshold; npm's stricter all-severity policy does not silently change Trivy's scope.
 
 ### Trivy repository gate
 

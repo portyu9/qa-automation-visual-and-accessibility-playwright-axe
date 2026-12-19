@@ -38,6 +38,7 @@ jobs:
           [[ "$(node --version)" == "v${NODE_VERSION}" ]]
           node scripts/validate-workflow-pins.mjs
           node --check scripts/validate-security-evidence.mjs
+          node --test scripts/validate-security-evidence.test.mjs
           node --check scripts/validate-playwright-evidence.mjs
           python3 -m py_compile .github/scripts/validate_codeql_sarif.py .github/scripts/validate_codeql_sarif_selfcheck.py .github/scripts/validate_security_stack.py
           python3 .github/scripts/validate_codeql_sarif_selfcheck.py
@@ -107,13 +108,13 @@ jobs:
           [[ "$(npm --version)" == "$NPM_VERSION" ]]
       - name: Install reviewed dependency graph
         run: npm ci --ignore-scripts
-      - name: Audit npm dependency graph at HIGH/CRITICAL severity
+      - name: Audit npm dependency graph at every advisory severity
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p reports/security/npm
           set +e
-          npm audit --audit-level=high --json > reports/security/npm/audit.json
+          npm audit --audit-level=low --json > reports/security/npm/audit.json
           audit_status=$?
           set -e
           node scripts/validate-security-evidence.mjs npm-audit reports/security/npm/audit.json
@@ -125,7 +126,7 @@ jobs:
           console.log('### npm advisory gate');
           console.log('');
           console.log(`- Dependency graph: ${dependencies.total} total / ${dependencies.dev} development dependencies`);
-          console.log(`- Gated advisories: HIGH=${vulnerabilities.high ?? 0}, CRITICAL=${vulnerabilities.critical ?? 0}`);
+          console.log(`- Gated advisories: INFO=${vulnerabilities.info}, LOW=${vulnerabilities.low}, MODERATE=${vulnerabilities.moderate}, HIGH=${vulnerabilities.high}, CRITICAL=${vulnerabilities.critical}, TOTAL=${vulnerabilities.total}`);
           console.log(`- npm: ${process.env.NPM_VERSION}`);
           console.log('- Scope: committed lock graph including development dependencies used by Playwright, axe, linting, and type analysis');
           NODE
