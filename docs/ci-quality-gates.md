@@ -101,9 +101,9 @@ Trivy scans the repository filesystem with vulnerability, misconfiguration, and 
 
 ### Dependency Review
 
-Pull requests probe GitHub Dependency graph availability before invoking the official Dependency Review action. When available, dependency changes fail at HIGH severity or above.
+Pull requests invoke the immutable-pinned native Dependency Review action directly with the exact pull-request base and head SHAs. Introduced LOW-or-higher vulnerabilities block runtime, development, and unknown scopes. The job uses only `contents: read`, disables warning-only success, and does not receive an owner credential or check out pull-request code.
 
-When Dependency graph is unavailable, the workflow records the missing diff-aware service and does **not** claim npm Audit or Trivy are equivalent replacements. The independent npm and Trivy jobs still gate the committed graph/repository; enabling Dependency graph restores the stronger change-aware PR control.
+A final step requires the native action's actual success. An unavailable API, failed comparison, or skipped native action cannot become a passing dependency-review job through an availability fallback. npm Audit and Trivy remain independent required controls, not substitutes for this change-aware comparison. A native access failure must be diagnosed from its actual evidence; HTTP 403 alone does not prove a disabled dependency graph.
 
 ### `security-gate`
 
@@ -112,7 +112,7 @@ The stable security aggregator requires:
 - npm Audit success;
 - Trivy success;
 - CodeQL success when token permissions permit CodeQL to run;
-- Dependency Review success for pull requests (including the explicit service-availability handling inside that job).
+- Executed native Dependency Review success for pull requests, without availability-based bypass.
 
 This gives branch protection one durable security status while keeping the underlying controls independently observable.
 
