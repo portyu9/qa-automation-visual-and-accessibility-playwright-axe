@@ -215,6 +215,46 @@ jobs:
           vulnerability-check: true
           warn-only: false
           comment-summary-in-pr: never
+      - name: Diagnose native comparison access without privilege escalation
+        if: failure() && steps.native-review.outcome == 'failure'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const base = process.env.BASE_SHA;
+            const head = process.env.HEAD_SHA;
+            if (!/^[0-9a-f]{40}$/.test(base) || !/^[0-9a-f]{40}$/.test(head)) {
+              throw new Error('Invalid immutable comparison refs');
+            }
+            const routes = [
+              ['repository', 'GET /repos/{owner}/{repo}', {}],
+              ['contents-read', 'GET /repos/{owner}/{repo}/contents/{path}', { path: 'package-lock.json', ref: head }],
+              ['sbom-read', 'GET /repos/{owner}/{repo}/dependency-graph/sbom', {}],
+              ['native-comparison', 'GET /repos/{owner}/{repo}/dependency-graph/compare/{basehead}', { basehead: base + '...' + head, per_page: 5 }],
+            ];
+            for (const [probe, route, extra] of routes) {
+              try {
+                const response = await github.request(route, { owner, repo, ...extra });
+                const metadata = probe === 'repository'
+                  ? { private: response.data.private, fork: response.data.fork, archived: response.data.archived }
+                  : {};
+                core.info(JSON.stringify({ probe, status: response.status, ...metadata }));
+              } catch (error) {
+                const headers = error.response?.headers || {};
+                const diagnostic = {};
+                for (const name of ['x-github-request-id', 'x-ratelimit-remaining', 'x-ratelimit-reset', 'retry-after', 'x-accepted-github-permissions']) {
+                  if (typeof headers[name] === 'string') diagnostic[name] = headers[name];
+                }
+                core.info(JSON.stringify({
+                  probe, status: error.status || null,
+                  message: String(error.response?.data?.message || error.message || '').slice(0, 500),
+                  diagnostic,
+                }));
+              }
+            }
       - name: Require an executed native comparison
         if: always()
         env:
