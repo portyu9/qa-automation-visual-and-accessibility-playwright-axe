@@ -81,7 +81,10 @@ test('Autofix wake rejects producer drift, missing coverage and rewritten event 
     assert.throws(() => assertCanonicalSecurityWake(changed, securityWorkflow));
   }
   assert.throws(() =>
-    assertCanonicalSecurityWake(workflow, securityWorkflow.replace('name: security', 'name: Security')),
+    assertCanonicalSecurityWake(
+      workflow,
+      securityWorkflow.replace('name: security', 'name: Security'),
+    ),
   );
 });
 
