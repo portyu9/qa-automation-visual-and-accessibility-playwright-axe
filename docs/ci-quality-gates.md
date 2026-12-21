@@ -87,7 +87,7 @@ Security controls are independent because their scopes and token permissions dif
 
 ### CodeQL
 
-JavaScript/TypeScript uses CodeQL `security-extended`. Same-repository pull requests, pushes, schedules, and manual runs are analyzed. Fork pull requests skip CodeQL because an untrusted fork token cannot receive `security-events: write`; the stable security aggregator accounts for that deliberate permission boundary.
+JavaScript/TypeScript, Python, and Actions use CodeQL `security-extended`. Same-repository pull requests, pushes, schedules, and manual runs are analyzed. Fork pull requests skip CodeQL because an untrusted fork token cannot receive `security-events: write`; the stable security aggregator accounts for that deliberate permission boundary.
 
 ### npm advisory gate
 
@@ -118,7 +118,7 @@ This gives branch protection one durable security status while keeping the under
 
 ## Dependabot
 
-Dependabot proposes npm and GitHub Actions updates on a weekly schedule. Workflow action references remain immutable full commit SHAs; Dependabot may update those pins while comments preserve the human-readable release.
+npm retains its configured daily discovery. GitHub Actions discovery runs every calendar day at 09:00 America/New_York, with three-day stabilization for ordinary updates and a narrow cooldown exemption only for `github/codeql-action/*`. Workflow action references remain immutable full commit SHAs; Dependabot may update those pins while comments preserve the human-readable release.
 
 TypeScript semver-major updates remain ignored until the installed `typescript-eslint` line declares compatibility with the target TypeScript major. This avoids automated PRs that violate a known peer-support boundary while leaving normal minor/patch maintenance enabled.
 
@@ -158,3 +158,11 @@ A green workflow is advisory unless repository rules require it. Configure the `
 Also enable GitHub Dependency graph for full Dependency Review coverage and create `visual-change-approved` with application privileges limited to trusted maintainers.
 
 Repository-rule configuration is part of the framework's operational boundary. CI can prove a control ran; only branch/ruleset enforcement can make that result a merge precondition.
+
+## Scanner currency and controller liveness
+
+CodeQL initialization and analysis share one reviewed immutable revision and its patched default CLI. The protected scanner-policy guard executes in required security preparation and read-only governance tests. It rejects hidden or duplicate policy mappings, disabled or redirected discovery, broad cooldown exemptions, weekday-only schedules, mutable or mismatched scanner references, and revisions below the reviewed version floor.
+
+Dependency governance and CodeQL Autofix retain their existing noncanceling mutex identities. Native `queue: max` preserves up to 100 pending runs without expanding proposal or merge authority. Autofix subscribes to the actual lowercase `security` producer and passes the original event context unchanged to the immutable canonical controller. Producer changes trigger integration tests; case drift, missing producer coverage and event-identity rewriting are rejected. The controller still requires successful security evidence for the exact current main before discovering live open alerts.
+
+Package manifests, lockfiles, npm advisory thresholds, renderer calibration, canonical baseline rules, browser and accessibility gates, target boundaries, and distinct owner approval are unchanged. Native Dependency Review remains a separately tracked service-access gap in issue #124. Closed diagnostic PR #125 preserves the unique stricter native enforcement candidate; this scanner rollout does not claim that candidate or native coverage has been accepted.

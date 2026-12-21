@@ -43,10 +43,14 @@ updates:
     directory: /
     rebase-strategy: auto
     schedule:
-      interval: weekly
-      day: monday
-      time: '09:20'
+      interval: cron
+      cronjob: '0 9 * * *'
       timezone: America/New_York
+    # Stabilize ordinary updates without delaying security-scanner fixes.
+    cooldown:
+      default-days: 3
+      exclude:
+        - 'github/codeql-action/*'
     open-pull-requests-limit: 10
     groups:
       routine-actions:

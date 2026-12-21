@@ -5,6 +5,7 @@ import test from 'node:test';
 const config = JSON.parse(fs.readFileSync('.github/codeql-autofix.json', 'utf8'));
 const governance = JSON.parse(fs.readFileSync('.github/dependency-governance.json', 'utf8'));
 const workflow = fs.readFileSync('.github/workflows/codeql-autofix.yml', 'utf8');
+const securityWorkflow = fs.readFileSync('.github/workflows/security.yml', 'utf8');
 
 const controllerSha = '4aca606907a89f55ec3d498020f395c70a27887f';
 const controllerRepo = 'portyu9/qa-automation-mobile-appium';
@@ -52,18 +53,39 @@ test('wrapper pins the canonical controller and all external actions immutably',
   }
 });
 
-test('capitalized Security trigger is normalized only for canonical-controller compatibility', () => {
-  assert.match(workflow, /workflows: \[Security\]/u);
-  assert.match(workflow, /github\.event\.workflow_run\.name == 'Security'/u);
-  assert.match(
-    workflow,
-    /workflow_run: \{ \.\.\.context\.payload\.workflow_run, name: 'security' \}/u,
-  );
+function assertCanonicalSecurityWake(source, producer) {
+  const producerName = /^name: ([a-z][a-z0-9-]*)$/mu.exec(producer)?.[1];
+  assert.equal(producerName, 'security');
+  assert.ok(source.includes('    workflows: [' + producerName + ']\n'));
+  assert.ok(source.includes("github.event.workflow_run.name == '" + producerName + "'"));
+  assert.ok(source.includes("      - '.github/workflows/security.yml'\n"));
+  assert.match(source, /await runCodeqlAutofix\(\{ github, context, core \}\);/u);
+  assert.doesNotMatch(source, /normalizedContext|workflow_run:\s*\{/u);
+}
+
+test('Autofix wake matches the actual producer and preserves the original event context', () => {
+  assertCanonicalSecurityWake(workflow, securityWorkflow);
 });
 
-test('workflow_run normalization preserves github-script repository context', () => {
-  assert.match(workflow, /\.\.\.context,\s+repo: context\.repo,\s+payload:/u);
-  assert.doesNotMatch(workflow, /\.\.\.context,\s+payload:/u);
+test('Autofix wake rejects producer drift, missing coverage and rewritten event identities', () => {
+  for (const changed of [
+    workflow.replace('workflows: [security]', 'workflows: [Security]'),
+    workflow.replace("name == 'security'", "name == 'Security'"),
+    workflow.replace("      - '.github/workflows/security.yml'\n", ''),
+    workflow.replace('{ github, context, core }', '{ github, context: {}, core }'),
+    workflow.replace('await runCodeqlAutofix({ github, context, core });', ''),
+    workflow + '\nconst normalizedContext = {};\n',
+    workflow + "\nconst payload = { workflow_run: { name: 'security' } };\n",
+  ]) {
+    assert.notEqual(changed, workflow);
+    assert.throws(() => assertCanonicalSecurityWake(changed, securityWorkflow));
+  }
+  assert.throws(() =>
+    assertCanonicalSecurityWake(
+      workflow,
+      securityWorkflow.replace('name: security', 'name: Security'),
+    ),
+  );
 });
 
 test('privileged proposal job is impossible on pull_request', () => {
