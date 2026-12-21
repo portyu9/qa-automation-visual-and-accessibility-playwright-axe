@@ -6,9 +6,10 @@ on:
       - '.github/codeql-autofix.json'
       - '.github/scripts/codeql-autofix-wrapper.selfcheck.mjs'
       - '.github/workflows/codeql-autofix.yml'
+      - '.github/workflows/security.yml'
       - '.github/dependency-governance.json'
   workflow_run:
-    workflows: [Security]
+    workflows: [security]
     types: [completed]
   schedule:
     - cron: '5 9 * * *'
@@ -20,6 +21,7 @@ permissions:
 concurrency:
   group: codeql-autofix-${{ github.repository }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   self-test:
@@ -67,7 +69,7 @@ jobs:
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.name == 'Security' &&
+       github.event.workflow_run.name == 'security' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == github.event.repository.default_branch)
     runs-on: ubuntu-24.04
@@ -104,14 +106,4 @@ jobs:
             const { runCodeqlAutofix } = await import(
               `${process.env.GITHUB_WORKSPACE}/.codeql-autofix-controller/.github/scripts/codeql-autofix-policy.mjs`
             );
-            const normalizedContext = context.eventName === 'workflow_run'
-              ? {
-                  ...context,
-                  repo: context.repo,
-                  payload: {
-                    ...context.payload,
-                    workflow_run: { ...context.payload.workflow_run, name: 'security' },
-                  },
-                }
-              : context;
-            await runCodeqlAutofix({ github, context: normalizedContext, core });
+            await runCodeqlAutofix({ github, context, core });
