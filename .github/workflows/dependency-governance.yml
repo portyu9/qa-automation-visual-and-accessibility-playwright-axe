@@ -19,6 +19,7 @@ on:
       - '.github/scripts/validate_codeql_sarif.py'
       - '.github/scripts/validate_codeql_sarif_selfcheck.py'
       - '.github/scripts/validate_security_stack.py'
+      - '.github/scripts/validate_scanner_updates.py'
       - '.github/scripts/visual-baseline-trigger.selfcheck.mjs'
       - '.github/workflows/ci.yml'
       - '.github/workflows/security.yml'
@@ -50,6 +51,7 @@ permissions:
 concurrency:
   group: dependency-governance-${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || 'reconcile' }}
   cancel-in-progress: false
+  queue: max
 
 env:
   RECOVERY_CONFIG: .github/dependency-recovery.json
@@ -100,9 +102,11 @@ jobs:
           python3 -m py_compile \
             .github/scripts/validate_codeql_sarif.py \
             .github/scripts/validate_codeql_sarif_selfcheck.py \
-            .github/scripts/validate_security_stack.py
+            .github/scripts/validate_security_stack.py \
+            .github/scripts/validate_scanner_updates.py
           python3 .github/scripts/validate_codeql_sarif_selfcheck.py
           python3 .github/scripts/validate_security_stack.py
+          python3 .github/scripts/validate_scanner_updates.py
 
   govern:
     name: govern-dependabot
