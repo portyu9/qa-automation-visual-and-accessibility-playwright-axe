@@ -971,3 +971,358 @@ test('owner-privileged governance executes only from the protected main ref', ()
     ].join('\n'),
   );
 });
+
+import {
+  planFromCheckout,
+  reconcileAudit,
+  validateDelta,
+  exactRun,
+  verifyMergedRepair,
+} from './npm-audit-repair.mjs';
+
+test('npm incident repair rejects unrelated, unpinned, executable or incompatible changes', () => {
+  const entry = (version) => ({
+    version,
+    resolved: 'https://registry.npmjs.org/ws/-/ws-' + version + '.tgz',
+    integrity: 'sha512-' + 'A'.repeat(86) + '==',
+  });
+  const graph = (row) => ({ lockfileVersion: 3, packages: { '': {}, 'node_modules/ws': row } });
+  const before = graph(entry('7.5.14'));
+  const after = entry('7.5.16');
+  validateDelta(before, graph(after), ['ws']);
+  for (const change of [
+    entry('8.0.0'),
+    entry('7.5.13'),
+    { ...after, hasInstallScript: true },
+    { ...after, integrity: '' },
+    { ...after, resolved: 'https://invalid.example/' },
+  ]) {
+    assert.throws(() => validateDelta(before, graph(change), ['ws']));
+  }
+  assert.throws(() => validateDelta(before, graph(after), ['glob']));
+  assert.throws(() => validateDelta(before, { ...graph(after), packages: { '': {} } }, ['ws']));
+});
+
+function auditFixture() {
+  const base = '1'.repeat(40),
+    head = '2'.repeat(40),
+    tree = '3'.repeat(40);
+  const repo = { full_name: 'owner/project' };
+  const bot = { login: 'github-actions[bot]', id: 41898282 };
+  const branch = 'security/npm-audit-' + base;
+  const pull = {
+    number: 7,
+    user: bot,
+    draft: false,
+    merged: false,
+    state: 'open',
+    created_at: new Date().toISOString(),
+    labels: [],
+    head: { sha: head, repo, ref: branch },
+    base: { sha: base, repo, ref: 'main' },
+  };
+  const state = {
+    base,
+    tree,
+    pull,
+    runs: [{ status: 'queued' }],
+    writes: [],
+    existing: false,
+    ref: null,
+    green: false,
+    reviews: [],
+    scan: 'failure',
+  };
+  const proof = {
+    event: 'pull_request',
+    actor: bot,
+    head_sha: head,
+    head_branch: branch,
+    head_repository: repo,
+    run_attempt: 1,
+    pull_requests: [{ number: 7, head: pull.head, base: pull.base }],
+  };
+  const api = {
+    owner: 'owner',
+    repository: repo.full_name,
+    async get(url) {
+      if (url.startsWith('/commits/')) return [];
+      if (url === '/git/ref/heads/main') return { object: { sha: state.base } };
+      if (url === '/git/ref/heads/' + branch) {
+        if (!state.ref) throw new Error('failed (404): absent');
+        return { object: { sha: state.ref } };
+      }
+      if (url.startsWith('/actions/workflows/security.yml/runs?'))
+        return {
+          workflow_runs: [
+            {
+              head_sha: base,
+              head_branch: 'main',
+              path: '.github/workflows/security.yml',
+              id: 8,
+              status: 'completed',
+              conclusion: state.scan,
+              event: 'schedule',
+            },
+          ],
+        };
+      if (url === '/git/commits/' + base) return { tree: { sha: '4'.repeat(40) } };
+      if (url === '/git/commits/' + head)
+        return { sha: head, parents: [{ sha: base }], tree: { sha: state.tree } };
+      if (url === '/pulls/7') return pull;
+      throw new Error(url);
+    },
+    async paginate(url) {
+      if (url.startsWith('/actions/runs/8/jobs'))
+        return [
+          {
+            name: 'npm audit',
+            conclusion: 'failure',
+            steps: [{ name: 'Audit npm graph at HIGH/CRITICAL severity', conclusion: 'failure' }],
+          },
+        ];
+      if (url.startsWith('/pulls?state=all')) return state.existing ? [pull] : [];
+      if (url.startsWith('/actions/runs?')) {
+        if (!state.green) return state.runs;
+        return config.requiredWorkflows
+          .map((item, index) => ({
+            ...proof,
+            id: 100 + index,
+            name: item.workflow,
+            path: '.github/workflows/' + item.file,
+            status: 'completed',
+            conclusion: state.failed ? 'failure' : 'success',
+            run_attempt: 2,
+          }))
+          .concat(state.extra || []);
+      }
+      if (url.includes('/attempts/2/jobs')) {
+        const id = Number(url.split('/')[3]);
+        return [
+          {
+            run_id: id,
+            head_sha: head,
+            name: config.requiredWorkflows[id - 100].gate,
+            status: 'completed',
+            conclusion: 'success',
+          },
+        ];
+      }
+      if (url === '/pulls/7/reviews') return state.reviews;
+      throw new Error(url);
+    },
+    async post(url, data) {
+      state.writes.push(url);
+      if (url === '/git/trees') {
+        assert.deepEqual(
+          data.tree.map((e) => e.path),
+          ['package.json', 'package-lock.json'],
+        );
+        return { sha: tree };
+      }
+      if (url === '/git/commits') return { sha: head };
+      if (url === '/git/refs') {
+        state.ref = head;
+        return;
+      }
+      if (url === '/pulls') {
+        state.existing = true;
+        return pull;
+      }
+      if (url === '/pulls/7/reviews') {
+        assert.equal(data.commit_id, head);
+        state.reviews.push({
+          state: 'APPROVED',
+          user: { login: config.ownerApprovalLogin, id: config.ownerApprovalUserId },
+          commit_id: head,
+        });
+        return;
+      }
+      if (!url.endsWith('/dispatches') && url !== '/actions/runs/22/approve') throw new Error(url);
+    },
+    async put(url, data) {
+      assert.equal(data.sha, head);
+      state.writes.push(url);
+      state.base = '5'.repeat(40);
+      return { merged: true, sha: state.base };
+    },
+  };
+  const helpers = { verifyOwnerIdentity: async () => {} };
+  const run = () =>
+    reconcileAudit({
+      api,
+      ownerApi: api,
+      config,
+      helpers,
+      plan: () => ({ 'package.json': '{}', 'package-lock.json': '{}' }),
+    });
+  return { run, state, head, branch, bot, repo, proof };
+}
+
+test('main audit failure without a Dependabot PR produces one repair, then waits for actual exact-head checks', async () => {
+  const { state, run, proof } = auditFixture();
+  state.scan = 'success';
+  await run();
+  assert.equal(state.writes.length, 0);
+  state.scan = 'failure';
+  state.runs = [
+    {
+      id: 22,
+      status: 'action_required',
+      name: 'security',
+      path: '.github/workflows/security.yml',
+      ...proof,
+    },
+  ];
+  await run();
+  assert.ok(state.writes.includes('/actions/runs/22/approve'));
+  assert.equal(state.reviews.length, 0);
+  state.runs = [];
+  state.green = true;
+  await run();
+  assert.equal(state.writes.filter((path) => path === '/pulls').length, 1);
+  assert.equal(
+    state.writes.filter((path) => path.endsWith('/dispatches')).length,
+    config.requiredWorkflows.length,
+  );
+  assert.ok(state.writes.includes('/pulls/7/merge'));
+});
+
+test('repair refuses tampered trees, vetoes, stale bases and failed native qualification', async () => {
+  for (const mutate of [
+    (s) => {
+      s.tree = '6'.repeat(40);
+    },
+    (s) => {
+      s.pull.labels = [{ name: 'do-not-merge' }];
+    },
+    (s) => {
+      s.pull.base.sha = '7'.repeat(40);
+    },
+    (s) => {
+      s.pull.head.sha = '8'.repeat(40);
+    },
+    (s) => {
+      s.pull.user = { id: 1 };
+    },
+    (s) => {
+      s.reviews = [{ state: 'CHANGES_REQUESTED' }];
+    },
+    (s) => {
+      s.failed = true;
+    },
+  ]) {
+    const { run, state } = auditFixture();
+    await run();
+    state.green = true;
+    mutate(state);
+    await assert.rejects(run);
+    assert.ok(!state.writes.includes('/pulls/7/merge'));
+    assert.ok(!state.writes.includes('/pulls/7/reviews'));
+  }
+});
+
+test('resume an interrupted ref publication without duplicating or reopening a repair', async () => {
+  const { run, state, head } = auditFixture();
+  state.ref = head;
+  await run();
+  assert.ok(!state.writes.includes('/git/refs'));
+  assert.equal(state.writes.filter((path) => path === '/pulls').length, 1);
+  state.pull.state = 'closed';
+  await run();
+  assert.equal(state.writes.filter((path) => path === '/pulls').length, 1);
+  assert.ok(!state.writes.includes('/pulls/7/merge'));
+});
+
+test('only the trusted checkout can supply manifests, and movement aborts before resolution', () => {
+  const base = 'a'.repeat(40);
+  const calls = [];
+  const run = (binary, args, options) => {
+    assert.equal(binary, 'git');
+    assert.equal(options.env.GITHUB_TOKEN, undefined);
+    assert.equal(options.env.DEPENDABOT_OWNER_TOKEN, undefined);
+    calls.push(args);
+    return { status: 0, stdout: calls.length === 1 ? base : 'b'.repeat(40) };
+  };
+  assert.throws(() => planFromCheckout(base, run), /checkout moved/);
+  assert.deepEqual(calls, [
+    ['rev-parse', 'HEAD'],
+    ['cat-file', 'blob', 'HEAD:package.json'],
+    ['cat-file', 'blob', 'HEAD:package-lock.json'],
+    ['rev-parse', 'HEAD'],
+  ]);
+  assert.throws(() => planFromCheckout(base, run), /checkout is stale/);
+});
+
+test('native qualification requires repository, association and the newest workflow', async () => {
+  const { run, state, head, branch, proof, repo } = auditFixture();
+  const subject = { number: 7, head, branch, base: state.base };
+  const evidence = { ...proof, id: 9 };
+  assert.ok(exactRun(evidence, subject, repo.full_name));
+  for (const change of [
+    { pull_requests: [] },
+    { head_repository: { full_name: 'fork/project' } },
+    { head_sha: 'b'.repeat(40) },
+    { actor: { login: 'other' } },
+  ]) {
+    assert.ok(!exactRun({ ...evidence, ...change }, subject, repo.full_name));
+  }
+  state.green = true;
+  const item = config.requiredWorkflows[0];
+  state.extra = [
+    {
+      ...evidence,
+      id: 1000,
+      path: '.github/workflows/' + item.file,
+      name: item.workflow,
+      status: 'in_progress',
+    },
+  ];
+  assert.match(await run(), /waiting for checks/);
+  assert.equal(state.reviews.length, 0);
+});
+
+test('merged repair retries only missing dispatches and never accepts a missing gate', async () => {
+  const base = '5'.repeat(40);
+  const { bot, branch } = auditFixture();
+  const pr = {
+    number: 7,
+    head: { ref: branch },
+    base: { ref: 'main' },
+    user: bot,
+    merged_at: new Date(Date.now() - 600000).toISOString(),
+    merge_commit_sha: base,
+  };
+  const comments = [],
+    dispatched = [];
+  let runs = [];
+  const api = {
+    get: async (url) => (url.startsWith('/commits/') ? [pr] : { object: { sha: base } }),
+    paginate: async (url) => {
+      if (url.includes('/comments')) return comments;
+      if (url.includes('/jobs')) return [];
+      return runs;
+    },
+    post: async (url, body) => {
+      if (url.endsWith('/comments')) comments.push({ user: bot, body: body.body });
+      else dispatched.push(url);
+    },
+  };
+  await verifyMergedRepair(api, config, base);
+  assert.equal(dispatched.length, config.requiredWorkflows.length);
+  await assert.rejects(verifyMergedRepair(api, config, base), /missing after replay/);
+  const item = config.requiredWorkflows[0];
+  runs = [
+    {
+      id: 20,
+      head_sha: base,
+      head_branch: 'main',
+      name: item.workflow,
+      status: 'completed',
+      conclusion: 'success',
+      path: '.github/workflows/' + item.file,
+      event: 'workflow_dispatch',
+    },
+  ];
+  await assert.rejects(verifyMergedRepair(api, config, base), /unverified post-merge/);
+});
