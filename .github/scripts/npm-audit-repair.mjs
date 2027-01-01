@@ -7,6 +7,8 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual as equal } from 'node:util';
 
+import recoveryConfig from '../dependency-recovery.json' with { type: 'json' };
+
 const SHA = /^[0-9a-f]{40}$/u;
 const NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u;
 const VERSION = /^\d+\.\d+\.\d+$/u;
@@ -113,7 +115,7 @@ export function validateDelta(before, after, targets) {
   );
 }
 
-export function planRepair(manifest, lock) {
+export function planRepair(manifest, lock, highOnly = false) {
   const pkg = JSON.parse(manifest);
   const before = JSON.parse(lock);
   const cwd = mkdtempSync(join(tmpdir(), 'npm-repair-'));
@@ -125,6 +127,11 @@ export function planRepair(manifest, lock) {
       npm(cwd, ['audit', '--json', '--audit-level=low', '--package-lock-only'], true);
     const issues = audit();
     if (!Object.keys(issues).length) return null;
+    if (
+      highOnly &&
+      !Object.values(issues).some((row) => ['high', 'critical'].includes(row.severity))
+    )
+      return null;
     const targets = Object.keys(issues)
       .filter((name) => issues[name].via.some((v) => v && typeof v === 'object'))
       .sort();
@@ -179,7 +186,10 @@ async function currentFailure(api, base) {
   );
   if (scan?.conclusion !== 'failure' || scan.status !== 'completed') return false;
   const jobs = await api.paginate('/actions/runs/' + scan.id + '/jobs?filter=latest', 'jobs');
-  return jobs.some((job) => job.name === 'npm audit' && job.conclusion === 'failure');
+  const failed = jobs.find((job) => job.name === 'npm audit' && job.conclusion === 'failure');
+  return failed?.steps?.find(
+    (step) => step.conclusion === 'failure' && /^Audit (npm|committed) /.test(step.name),
+  )?.name;
 }
 
 async function findRef(api, branch) {
@@ -264,6 +274,82 @@ async function openRepair(api, base, tree) {
   return { number: pull.number, branch, head, base, tree, created: !pulls.length };
 }
 
+export function exactRun(run, subject, repository) {
+  const [pr] = run.pull_requests || [];
+  return (
+    Number.isSafeInteger(run.id) &&
+    run.id > 0 &&
+    Number.isSafeInteger(run.run_attempt) &&
+    run.run_attempt >= 1 &&
+    run.event === 'pull_request' &&
+    bot(run.actor) &&
+    run.head_repository?.full_name === repository &&
+    run.head_sha === subject.head &&
+    run.head_branch === subject.branch &&
+    pr?.number === subject.number &&
+    run.pull_requests.length === 1 &&
+    pr.head?.sha === subject.head &&
+    pr.head.ref === subject.branch &&
+    pr.base?.ref === 'main' &&
+    pr.base.sha === subject.base
+  );
+}
+
+export async function qualifyRepair(api, subject, config, retry = false) {
+  const runs = await api.paginate(
+    '/actions/runs?event=pull_request&head_sha=' + subject.head,
+    'workflow_runs',
+  );
+  let ready = true;
+  for (const { file, workflow, gate } of config.requiredWorkflows) {
+    const run = runs
+      .filter((r) => r.path === '.github/workflows/' + file && r.name === workflow)
+      .sort((a, b) => b.id - a.id)[0];
+    if (!run || run.status !== 'completed') {
+      ready = false;
+      continue;
+    }
+    check(exactRun(run, subject, api.repository), 'unbound workflow evidence');
+    const path = '/actions/runs/' + run.id;
+    const jobs = await api.paginate(path + '/attempts/' + run.run_attempt + '/jobs', 'jobs');
+    if (retry && run.conclusion === 'failure' && run.run_attempt === 1) {
+      const { classifyRunFailure } = await import('./dependency-recovery-policy.mjs');
+      const logsByJobId = {};
+      for (const job of jobs.filter(
+        (item) => item.conclusion === 'failure' && item.name !== gate,
+      )) {
+        check(Number.isSafeInteger(job.id), 'invalid job');
+        logsByJobId[job.id] = await api.get('/actions/jobs/' + job.id + '/logs');
+      }
+      const proof = classifyRunFailure({ run, jobs, logsByJobId, gateName: gate, recoveryConfig });
+      if (recoveryConfig.enabled && proof.rerunnable) {
+        await verifyRepair(api, config, subject);
+        const live = await api.get(path);
+        check(
+          exactRun(live, subject, api.repository) &&
+            live.run_attempt === 1 &&
+            live.conclusion === 'failure',
+          'attempt moved',
+        );
+        await api.post(path + '/rerun-failed-jobs', {});
+        ready = false;
+        continue;
+      }
+    }
+    const gates = jobs.filter((job) => job.name === gate);
+    check(
+      run.conclusion === 'success' &&
+        gates.length === 1 &&
+        gates[0].status === 'completed' &&
+        gates[0].conclusion === 'success' &&
+        gates[0].head_sha === subject.head &&
+        gates[0].run_id === run.id,
+      'required native gate failed on #' + subject.number,
+    );
+  }
+  return ready && config.requiredWorkflows.length > 0;
+}
+
 async function approvePendingRuns(api, ownerApi, subject, config) {
   const list = () =>
     api.paginate('/actions/runs?event=pull_request&head_sha=' + subject.head, 'workflow_runs');
@@ -282,17 +368,7 @@ async function approvePendingRuns(api, ownerApi, subject, config) {
       ['dependency-governance-signal', 'dependency-lock-candidate'].includes(run.name) &&
       run.path === '.github/workflows/' + run.name + '.yml';
     if (!requirement && !auxiliary) continue;
-    check(
-      Number.isSafeInteger(run.id) &&
-        run.id > 0 &&
-        bot(run.actor) &&
-        run.event === 'pull_request' &&
-        run.head_sha === subject.head &&
-        run.head_branch === subject.branch &&
-        run.head_repository?.full_name === api.repository &&
-        (run.pull_requests || []).every((pr) => pr.number === subject.number),
-      'untrusted workflow run',
-    );
+    check(exactRun(run, subject, api.repository), 'untrusted workflow run');
     await verifyRepair(api, config, subject);
     await ownerApi.post('/actions/runs/' + run.id + '/approve', {});
     requested = true;
@@ -300,15 +376,98 @@ async function approvePendingRuns(api, ownerApi, subject, config) {
   return requested;
 }
 
-export async function reconcileAudit({ api, ownerApi, config, helpers, plan = planRepair }) {
+// The checkout is the workflow's trusted default branch. Read its immutable Git
+// objects, never file bytes from a network response or from a pull request.
+export function planFromCheckout(base, run = spawnSync, highOnly = false) {
+  const git = (...args) => {
+    const result = run('git', args, {
+      encoding: 'utf8',
+      timeout: 15000,
+      maxBuffer: 4 * 1024 * 1024,
+      env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+    });
+    check(result.status === 0 && !result.error, 'cannot verify checkout');
+    return result.stdout;
+  };
+  check(SHA.test(base) && git('rev-parse', 'HEAD').trim() === base, 'trusted checkout is stale');
+  const manifest = git('cat-file', 'blob', 'HEAD:package.json');
+  const lock = git('cat-file', 'blob', 'HEAD:package-lock.json');
+  check(git('rev-parse', 'HEAD').trim() === base, 'checkout moved');
+  return planRepair(manifest, lock, highOnly);
+}
+
+// A successful merge is not proof of main. Recover a lost dispatch on the next
+// sweep. Only a bot-authored, merged repair at the current SHA can enter here.
+export async function verifyMergedRepair(api, config, base) {
+  const associated = await api.get('/commits/' + base + '/pulls?per_page=100');
+  const repair = associated.find(
+    (pr) =>
+      bot(pr.user) &&
+      pr.base?.ref === 'main' &&
+      pr.merged_at &&
+      pr.merge_commit_sha === base &&
+      /^security\/npm-audit-[a-f0-9]{40}$/u.test(pr.head?.ref),
+  );
+  if (!repair) return;
+  const age = Date.now() - Date.parse(repair.merged_at);
+  if (age < 300000) return;
+  const runs = await api.paginate(
+    '/actions/runs?head_sha=' + base + '&branch=main',
+    'workflow_runs',
+  );
+  for (const { workflow, file, gate } of config.requiredWorkflows) {
+    const run = runs
+      .filter(
+        (r) =>
+          r.head_sha === base &&
+          r.head_branch === 'main' &&
+          r.name === workflow &&
+          r.path === '.github/workflows/' + file &&
+          ['push', 'workflow_dispatch'].includes(r.event),
+      )
+      .sort((a, b) => b.id - a.id)[0];
+    if (!run) {
+      const path = '/issues/' + repair.number + '/comments';
+      const marker = '<!-- npm-repair-replay:' + base + ':' + file + ' -->';
+      const comments = await api.paginate(path);
+      check(
+        !comments.some((c) => bot(c.user) && c.body.startsWith(marker)),
+        'post-merge checks missing after replay: ' + workflow,
+      );
+      if ((await main(api)) !== base) return;
+      await api.post(path, {
+        body: marker + '\nRetry missing post-merge ' + workflow + ' once on ' + base,
+      });
+      await api.post('/actions/workflows/' + encodeURIComponent(file) + '/dispatches', {
+        ref: 'main',
+      });
+      continue;
+    }
+    if (run.status !== 'completed' && age < 4 * 3600000) continue;
+    const jobs = await api.paginate('/actions/runs/' + run.id + '/jobs?filter=latest', 'jobs');
+    const gates = jobs.filter((job) => job.name === gate);
+    check(
+      run.conclusion === 'success' &&
+        gates.length === 1 &&
+        gates[0].conclusion === 'success' &&
+        gates[0].head_sha === base,
+      'unverified post-merge gate: ' + workflow,
+    );
+  }
+}
+
+export async function reconcileAudit({ api, ownerApi, config, helpers, plan = planFromCheckout }) {
   if (config.baseBranch !== 'main' || !config.automergeEnabled || !config.ownerApprovalRequired)
     return 'disabled';
   const base = await main(api);
   check(SHA.test(base), 'bad base');
-  if (!(await currentFailure(api, base))) return 'no current failed npm scan';
+  const failure = await currentFailure(api, base);
+  if (!failure) {
+    if (process.env.GITHUB_EVENT_NAME === 'schedule') await verifyMergedRepair(api, config, base);
+    return 'no current failed npm scan';
+  }
   await helpers.verifyOwnerIdentity(ownerApi, config);
-  const original = await Promise.all(paths.map((path) => api.fileAt(path, base)));
-  const candidate = plan(...original);
+  const candidate = plan(base, spawnSync, failure.includes('HIGH/CRITICAL'));
   if (!candidate) return 'no reproducible advisory';
   const parent = await api.get('/git/commits/' + base);
   const tree = await api.post('/git/trees', {
@@ -323,9 +482,7 @@ export async function reconcileAudit({ api, ownerApi, config, helpers, plan = pl
   const pull = await fresh();
   if (await approvePendingRuns(api, ownerApi, subject, config))
     return 'started native checks on #' + pull.number;
-  const quality = await helpers.qualificationForHead(api, pull, config);
-  check(!quality.anyFailed, 'native qualification failed on #' + pull.number);
-  if (!quality.allSuccess) {
+  if (!(await qualifyRepair(api, subject, config, true))) {
     check(
       Date.now() - Date.parse(pull.created_at) < 4 * 3600000,
       'native checks overdue on #' + pull.number,
@@ -356,11 +513,9 @@ export async function reconcileAudit({ api, ownerApi, config, helpers, plan = pl
     });
   }
   check(await approved(), 'missing exact approval');
-  const final = await helpers.qualificationForHead(api, await fresh(), config);
-  check(
-    final.allSuccess && !final.anyFailed && (await main(api)) === base,
-    'qualification changed',
-  );
+  await fresh();
+  check((await qualifyRepair(api, subject, config)) && (await approved()), 'qualification changed');
+  await fresh();
   const result = await api.put('/pulls/' + number + '/merge', {
     merge_method: config.mergeMethod,
     sha: head,
