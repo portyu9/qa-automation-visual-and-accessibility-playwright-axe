@@ -45,6 +45,7 @@
     ".github/dependency-governance.json",
     ".github/dependency-recovery.json",
     ".github/scripts/dependency-governance.mjs",
+    ".github/scripts/npm-audit-repair.mjs",
     ".github/scripts/dependency-governance.selfcheck.mjs",
     ".github/scripts/dependency-governance-dataflow.selfcheck.mjs",
     ".github/scripts/dependency-recovery-policy.mjs",
