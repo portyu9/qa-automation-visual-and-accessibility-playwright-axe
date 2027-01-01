@@ -1,3 +1,4 @@
+/* global structuredClone */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -25,7 +26,9 @@ import {
   workflowIdentityMatches,
 } from './dependency-governance.mjs';
 
-const config = JSON.parse(readFileSync('.github/dependency-governance.json', 'utf8'));
+import governanceConfig from '../dependency-governance.json' with { type: 'json' };
+
+const config = structuredClone(governanceConfig);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -1141,7 +1144,7 @@ function auditFixture() {
       if (!url.endsWith('/dispatches') && url !== '/actions/runs/22/approve') throw new Error(url);
     },
     async put(url, data) {
-      assert.equal(data.sha, head);
+      assert.deepEqual(data, { sha: head, merge_method: 'merge' });
       state.writes.push(url);
       state.base = '5'.repeat(40);
       return { merged: true, sha: state.base };
@@ -1309,7 +1312,10 @@ test('merged repair retries only missing dispatches and never accepts a missing 
     },
   };
   await verifyMergedRepair(api, config, base);
-  assert.equal(dispatched.length, config.requiredWorkflows.length);
+  assert.deepEqual(
+    dispatched,
+    config.requiredWorkflows.map(({ file }) => '/actions/workflows/' + file + '/dispatches'),
+  );
   await assert.rejects(verifyMergedRepair(api, config, base), /missing after replay/);
   const item = config.requiredWorkflows[0];
   runs = [
@@ -1325,4 +1331,30 @@ test('merged repair retries only missing dispatches and never accepts a missing 
     },
   ];
   await assert.rejects(verifyMergedRepair(api, config, base), /unverified post-merge/);
+});
+
+test('repair rejects unreviewed destinations and merge methods before any API call', async () => {
+  const { state } = auditFixture();
+  for (const change of [
+    (policy) => {
+      policy.mergeMethod = 'squash';
+    },
+    (policy) => {
+      policy.requiredWorkflows[0].file = 'untrusted.yml';
+    },
+    (policy) => {
+      policy.requiredWorkflows[0].workflow = 'unexpected';
+    },
+    (policy) => {
+      policy.requiredWorkflows[0].gate = 'different-gate';
+    },
+    (policy) => {
+      policy.requiredWorkflows.pop();
+    },
+  ]) {
+    const policy = structuredClone(config);
+    change(policy);
+    await assert.rejects(reconcileAudit({ config: policy }), /unreviewed repair/);
+    await assert.rejects(verifyMergedRepair({}, policy, state.base), /unreviewed repair/);
+  }
 });
